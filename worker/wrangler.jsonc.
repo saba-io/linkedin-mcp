@@ -1,0 +1,19 @@
+{
+  "name": "linkedin-mcp",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-06-11",
+  "compatibility_flags": [
+    "nodejs_compat",
+    "global_fetch_strictly_public"
+  ],
+  "vars": {
+    "MCP_RESOURCE": "https://linkedin-mcp.sabareesh623.workers.dev/mcp",
+    "CONTACT_EMAIL": ""
+  },
+  "kv_namespaces": [
+    {
+      "binding": "OAUTH_KV",
+      "id": "82825584b7e740a59cf51fe33f985d10"
+    }
+  ]
+}
