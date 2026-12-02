@@ -72,6 +72,51 @@ test("discovery documents are served", async () => {
   assert.equal(pr.status, 200);
 });
 
+test("Gemini authorization advertises and offers posting as an explicit opt-in", async () => {
+  const pr = await (await fetch(`${BASE}/.well-known/oauth-protected-resource/mcp`)).json();
+  assert.deepEqual(pr.scopes_supported, ["profile", "post"]);
+
+  const redirect = "http://localhost:9999/gemini-cb";
+  const reg = await fetch(`${BASE}/oauth/register`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      client_name: "Gemini",
+      redirect_uris: [redirect],
+      grant_types: ["authorization_code"],
+      response_types: ["code"],
+      token_endpoint_auth_method: "none",
+    }),
+  });
+  assert.equal(reg.status, 201, await reg.clone().text());
+  const { client_id } = await reg.json();
+  const verifier = randomBytes(32).toString("base64url");
+  const q = new URLSearchParams({
+    response_type: "code", client_id, redirect_uri: redirect, state: "gemini-state",
+    scope: "profile", code_challenge: createHash("sha256").update(verifier).digest("base64url"),
+    code_challenge_method: "S256", resource: `${BASE}/mcp`,
+  });
+  const page = await fetch(`${BASE}/authorize?${q}`);
+  assert.equal(page.status, 200, await page.clone().text());
+  const body = await page.text();
+  assert.match(body, /Gemini/);
+  assert.match(body, /<input type="checkbox" name="scope" value="post">/);
+
+  const cookie = (page.headers.getSetCookie?.() ?? []).map((c) => c.split(";")[0]).join("; ");
+  const handle = body.match(/name="handle" value="([^"]+)"/)[1];
+  const approved = await fetch(`${BASE}/authorize`, {
+    method: "POST", redirect: "manual",
+    headers: { "content-type": "application/x-www-form-urlencoded", cookie },
+    body: new URLSearchParams([
+      ["handle", handle], ["decision", "approve"], ["scope", "profile"], ["scope", "post"],
+    ]),
+  });
+  assert.equal(approved.status, 302, await approved.clone().text());
+  const linkedin = new URL(approved.headers.get("location"));
+  assert.equal(linkedin.origin + linkedin.pathname, "https://www.linkedin.com/oauth/v2/authorization");
+  assert.match(linkedin.searchParams.get("scope"), /w_member_social/);
+});
+
 test("full flow: register, consent, redirect to LinkedIn", async () => {
   const redirect = "http://localhost:9999/cb";
   const reg = await fetch(`${BASE}/oauth/register`, {
@@ -101,7 +146,7 @@ test("full flow: register, consent, redirect to LinkedIn", async () => {
   assert.equal(page.status, 200, await page.clone().text());
   const body = await page.text();
   assert.ok(!body.includes("<b>Client</b>"), "client name must be escaped");
-  assert.match(body, /Publish posts/);
+  assert.match(body, /publish posts to my LinkedIn feed/);
   assert.match(page.headers.get("content-security-policy") ?? "", /frame-ancestors 'none'/);
   // form-action would block the redirect chain back to the MCP client after the form posts.
   assert.ok(!/form-action/.test(page.headers.get("content-security-policy") ?? ""), "CSP must not set form-action");

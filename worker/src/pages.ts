@@ -66,7 +66,7 @@ export function termsPage(): string {
 }
 
 const LABELS: Record<string, string> = {
-  post: "Publish posts to my LinkedIn feed (only when I ask)",
+  post: "Allow this assistant to publish posts to my LinkedIn feed (only when I ask)",
 };
 
 export function consentPage(details: ConsentDescription, handle: string, scopes: string[], hidden: string[]): string {
@@ -76,7 +76,7 @@ export function consentPage(details: ConsentDescription, handle: string, scopes:
     : "This app registered itself, so its name is not verified.";
   const boxes = scopes
     .filter((s) => s !== "profile")
-    .map((s) => `<label><input type="checkbox" name="scope" value="${esc(s)}" checked> ${esc(LABELS[s] ?? s)}</label>`)
+    .map((s) => `<label><input type="checkbox" name="scope" value="${esc(s)}"> ${esc(LABELS[s] ?? s)}</label>`)
     .join("");
   const extra = hidden.map((s) => `<input type="hidden" name="scope" value="${esc(s)}">`).join("");
   return layout(

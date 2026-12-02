@@ -29,7 +29,7 @@ app.get("/authorize", async (c) => {
     const authRequest = await oauth.parseAuthRequest(c.req.raw);
     const details = await oauth.describeConsent(authRequest);
     const requested = details.scope.filter((s) => SCOPES_SUPPORTED.includes(s));
-    const shown = (requested.length ? requested : SCOPES_SUPPORTED).filter((s) => s !== "offline_access");
+    const shown = SCOPES_SUPPORTED.filter((s) => s !== "offline_access");
     const hidden = requested.includes("offline_access") || requested.length === 0 ? ["offline_access"] : [];
     const consent = await oauth.beginConsent(authRequest);
     return html(consentPage(details, consent.handle, shown, hidden), 200, consent.headers);

@@ -18,7 +18,7 @@ export default new OAuthProvider<Env>({
   },
   defaultHandler: { fetch: (request: Request, e: Env, ctx: ExecutionContext) => authApp.fetch(request, e, ctx) },
   scopesSupported: SCOPES_SUPPORTED,
-  requiredScopes: ["profile"],
+  requiredScopes: ["profile", "post"],
   // The URL MCP clients connect to. Every token is bound to it.
   resourceMetadata: { resource: env.MCP_RESOURCE },
   clientIdMetadataDocumentEnabled: true,
