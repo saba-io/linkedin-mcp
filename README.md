@@ -25,6 +25,9 @@
 |------|-------------|--------|
 | `get_profile` | Basic profile of the signed-in member: name, email, picture, locale | none |
 | `create_post` | Publish a text post to your feed | `text` (1-3000 chars), `visibility` (`PUBLIC` or `CONNECTIONS`, default `PUBLIC`) |
+| `create_image_post` | Publish one image with a caption | `text`, `imageAltText`, optional `visibility`, and either `imageUrl` or `imageBase64` |
+
+Use a direct public HTTPS URL or raw base64 (including an image data URL) for a JPEG, PNG or GIF up to 5 MiB. For a Gemini-generated image, the MCP client must supply one of those inputs.
 
 LinkedIn does not offer profile editing, messaging, search or analytics to individual developers, so those are out of scope. See the [limits table](https://aigamer-dev.github.io/linkedin-mcp/#limits).
 
@@ -154,9 +157,9 @@ Once connected, just ask your agent:
 
 ## Security
 
-- **Local version:** credentials live only in your `.env` and token file. Nothing is sent anywhere except `api.linkedin.com` and `www.linkedin.com`.
+- **Local version** stores credentials in your `.env` and token file. LinkedIn requests go to LinkedIn, and image downloads go to the specified public host without LinkedIn credentials.
 - **Hosted connector:** runs on Cloudflare Workers. The LinkedIn app secret is held as a Worker secret, and each member's access token is stored encrypted and only released to the connection they approved. Source is in [`worker/`](worker/), so you can audit it or deploy your own copy.
-- `create_post` publishes as you, publicly by default. Set your agent to ask for approval on tool calls so every post is confirmed.
+- Both publishing tools post as you, publicly by default. Set your agent to ask for approval on tool calls so every post is confirmed.
 - Never commit `.env`; it is git-ignored. Report vulnerabilities privately through the repository's Security tab.
 
 ## Troubleshooting
