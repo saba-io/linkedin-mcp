@@ -8,13 +8,17 @@ export function callbackUrl(env: Env): string {
 
 export function authorizeUrl(env: Env, state: string, wantsPost: boolean): string {
   const scope = ["openid", "profile", "email", ...(wantsPost ? ["w_member_social"] : [])].join(" ");
-  return AUTHORIZE + "?" + new URLSearchParams({
-    response_type: "code",
-    client_id: env.LINKEDIN_CLIENT_ID,
-    redirect_uri: callbackUrl(env),
-    state,
-    scope,
-  });
+  return (
+    AUTHORIZE +
+    "?" +
+    new URLSearchParams({
+      response_type: "code",
+      client_id: env.LINKEDIN_CLIENT_ID,
+      redirect_uri: callbackUrl(env),
+      state,
+      scope,
+    })
+  );
 }
 
 export async function exchangeCode(env: Env, code: string) {
@@ -40,7 +44,6 @@ async function li(path: string, token: string, init: RequestInit = {}) {
     headers: {
       Authorization: `Bearer ${token}`,
       "X-Restli-Protocol-Version": "2.0.0",
-      "LinkedIn-Version": "202601",
       "Content-Type": "application/json",
       ...(init.headers ?? {}),
     },
@@ -50,7 +53,15 @@ async function li(path: string, token: string, init: RequestInit = {}) {
   return text ? JSON.parse(text) : {};
 }
 
-export interface UserInfo { sub: string; name?: string; email?: string; email_verified?: boolean; picture?: string; locale?: unknown }
+export interface UserInfo {
+  sub: string;
+  name?: string;
+  email?: string;
+  email_verified?: boolean;
+  picture?: string;
+  locale?: unknown;
+}
+
 export const getUserInfo = (token: string) => li("/v2/userinfo", token) as Promise<UserInfo>;
 
 export async function createPost(token: string, sub: string, text: string, visibility: "PUBLIC" | "CONNECTIONS") {
@@ -59,54 +70,13 @@ export async function createPost(token: string, sub: string, text: string, visib
     body: JSON.stringify({
       author: `urn:li:person:${sub}`,
       lifecycleState: "PUBLISHED",
-      specificContent: { "com.linkedin.ugc.ShareContent": { shareCommentary: { text }, shareMediaCategory: "NONE" } },
-      visibility: { "com.linkedin.ugc.MemberNetworkVisibility": visibility },
-    }),
-  });
-  return (res as { id?: string }).id ?? "ok";
-}
-
-export async function createImagePost(token: string, sub: string, text: string, visibility: "PUBLIC" | "CONNECTIONS", image: { bytes: Uint8Array; mimeType: string }, altText: string) {
-  const author = `urn:li:person:${sub}`;
-  const registered = await li("/rest/assets?action=registerUpload", token, {
-    method: "POST",
-    body: JSON.stringify({
-      registerUploadRequest: {
-        recipes: ["urn:li:digitalmediaRecipe:feedshare-image"],
-        owner: author,
-        serviceRelationships: [{ relationshipType: "OWNER", identifier: "urn:li:userGeneratedContent" }],
+      specificContent: {
+        "com.linkedin.ugc.ShareContent": {
+          shareCommentary: { text },
+          shareMediaCategory: "NONE",
+        },
       },
-    }),
-  });
-  const value = registered.value as {
-    asset: string;
-    uploadMechanism: { "com.linkedin.digitalmedia.uploading.MediaUploadHttpRequest": { uploadUrl: string } };
-  };
-  if (!value?.asset || !value.uploadMechanism?.["com.linkedin.digitalmedia.uploading.MediaUploadHttpRequest"]?.uploadUrl) {
-    throw new Error("LinkedIn did not return a valid image upload destination.");
-  }
-  let uploadUrl: URL;
-  try { uploadUrl = new URL(value.uploadMechanism["com.linkedin.digitalmedia.uploading.MediaUploadHttpRequest"].uploadUrl); }
-  catch { throw new Error("LinkedIn returned an invalid image upload URL."); }
-  if (uploadUrl.protocol !== "https:" || uploadUrl.username || uploadUrl.password ||
-      (uploadUrl.hostname !== "api.linkedin.com" && !uploadUrl.hostname.endsWith(".licdn.com"))) {
-    throw new Error("LinkedIn returned an unsafe image upload URL.");
-  }
-  const upload = await fetch(uploadUrl.toString(), {
-    method: "PUT",
-    headers: { Authorization: `Bearer ${token}`, "Content-Type": image.mimeType },
-    body: image.bytes,
-  });
-  if (!upload.ok) throw new Error(`LinkedIn image upload ${upload.status}: ${(await upload.text()).slice(0, 300)}`);
-  const res = await li("/rest/posts", token, {
-    method: "POST",
-    body: JSON.stringify({
-      author,
-      commentary: text,
-      visibility,
-      distribution: { feedDistribution: "MAIN_FEED" },
-      lifecycleState: "PUBLISHED",
-      content: { media: [{ id: value.asset, altText }] },
+      visibility: { "com.linkedin.ugc.MemberNetworkVisibility": visibility },
     }),
   });
   return (res as { id?: string }).id ?? "ok";

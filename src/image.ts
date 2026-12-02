@@ -1,53 +1,104 @@
-export interface ResolvedImage { bytes: Uint8Array; mimeType: string }
+const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
+const IMAGE_TYPES = "image/jpeg,image/png,image/gif";
+const SIZE_ERROR = "Image exceeds the 5 MiB file-size limit.";
 
-function isPrivateHostname(hostname: string): boolean {
-  const h = hostname.toLowerCase().replace(/^\[|\]$/g, "");
-  if (h === "localhost" || h.endsWith(".localhost") || h.endsWith(".local") || h.endsWith(".internal")) return true;
-  if (/^(?:127(?:\.|$)|10(?:\.|$)|0(?:\.|$)|169\.254(?:\.|$)|192\.168(?:\.|$)|100\.(?:6[4-9]|[7-9]\d|1\d\d|2[0-4]\d|25[0-5])(?:\.|$)|198\.18(?:\.|$)|198\.19(?:\.|$)|192\.0\.0(?:\.|$)|192\.0\.2(?:\.|$)|198\.51\.100(?:\.|$)|203\.0\.113(?:\.|$))/.test(h)) return true;
-  const m = h.match(/^172\.(\d+)/); if (m && Number(m[1]) >= 16 && Number(m[1]) <= 31) return true;
-  if (/^(?:22[4-9]|23[0-9]|24[0-9]|25[0-5])(?:\.|$)/.test(h)) return true;
-  if (h.includes(":")) return h === "::1" || h === "::" || h.startsWith("fc") || h.startsWith("fd") || h.startsWith("fe8") || h.startsWith("fe9") || h.startsWith("fea") || h.startsWith("feb") || h.startsWith("2001:db8") || h.startsWith("::ffff:");
-  return false;
-}
+export interface ResolvedImage { bytes: Uint8Array<ArrayBuffer>; mimeType: string }
 
 function mimeFromBytes(bytes: Uint8Array): string | undefined {
-  if (bytes[0] === 0xff && bytes[1] === 0xd8) return "image/jpeg";
-  if (bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47) return "image/png";
-  if (bytes[0] === 0x47 && bytes[1] === 0x49 && bytes[2] === 0x46) return "image/gif";
-  if (bytes[0] === 0x52 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x46 && bytes[8] === 0x57 && bytes[9] === 0x45 && bytes[10] === 0x42 && bytes[11] === 0x50) return "image/webp";
+  if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return "image/jpeg";
+  if ([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a].every((byte, i) => bytes[i] === byte)) return "image/png";
+  const gifHeader = String.fromCharCode(...bytes.subarray(0, 6));
+  if (gifHeader === "GIF87a" || gifHeader === "GIF89a") return "image/gif";
   return undefined;
 }
 
-export async function resolveImage(input: { url?: string; base64?: string }, maxBytes: number): Promise<ResolvedImage> {
-  let bytes: Uint8Array;
+async function readImage(response: Response): Promise<Uint8Array<ArrayBuffer>> {
+  if (!response.ok) {
+    await response.body?.cancel();
+    throw new Error(`Image URL did not return a successful response (HTTP ${response.status}). Use the final HTTPS URL.`);
+  }
+  if (Number(response.headers.get("content-length")) > MAX_IMAGE_BYTES) {
+    await response.body?.cancel();
+    throw new Error(SIZE_ERROR);
+  }
+  const reader = response.body?.getReader();
+  if (!reader) throw new Error("The image is empty.");
+  const chunks: Uint8Array[] = [];
+  let length = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      length += value.byteLength;
+      if (length > MAX_IMAGE_BYTES) {
+        await reader.cancel();
+        throw new Error(SIZE_ERROR);
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+
+  const bytes = new Uint8Array(length);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return bytes;
+}
+
+export async function resolveImage(
+  { url, base64 }: { url?: string; base64?: string },
+  request: (url: URL, init: RequestInit) => Promise<Response> = (url, init) => fetch(url, init),
+): Promise<ResolvedImage> {
+  let bytes: Uint8Array<ArrayBuffer>;
   let declaredType: string | undefined;
-  if (input.url) {
-    let u: URL;
-    try { u = new URL(input.url); } catch { throw new Error("imageUrl must be a valid URL."); }
-    if (u.protocol !== "https:" || u.username || u.password) throw new Error("imageUrl must be an HTTPS URL without embedded credentials.");
-    if (isPrivateHostname(u.hostname) || /^\d{1,3}(?:\.\d{1,3}){3}$/.test(u.hostname)) throw new Error("imageUrl must not target a private or literal-IP network host.");
-    const r = await fetch(u.toString(), { redirect: "manual", signal: AbortSignal.timeout(15_000), headers: { Accept: "image/jpeg,image/png,image/gif,image/webp" } });
-    if (!r.ok) throw new Error(`Image URL returned HTTP ${r.status}.`);
-    if (r.headers.has("location") || r.type === "opaqueredirect") throw new Error("Image URL redirects are not allowed; use the final HTTPS URL.");
-    const length = r.headers.get("content-length");
-    if (length && Number(length) > maxBytes) throw new Error(`Image exceeds the ${maxBytes} byte file-size limit.`);
-    bytes = new Uint8Array(await r.arrayBuffer());
-    declaredType = r.headers.get("content-type")?.split(";", 1)[0].trim().toLowerCase();
-  } else if (input.base64) {
-    let data = input.base64.trim();
-    const dataUrl = data.match(/^data:(image\/[^;]+);base64,(.*)$/is);
-    if (dataUrl) { declaredType = dataUrl[1].toLowerCase(); data = dataUrl[2]; }
+  if (url) {
+    let target: URL;
+    try { target = new URL(url); }
+    catch { throw new Error("imageUrl must be a valid URL."); }
+    if (target.origin !== `https://${target.hostname}` || target.username || target.password) {
+      throw new Error("imageUrl must be an HTTPS URL without embedded credentials or a custom port.");
+    }
+    const hostname = target.hostname.replace(/\.$/, "");
+    if (!hostname.includes(".") || hostname.endsWith(".localhost") || hostname.endsWith(".local") ||
+        hostname.endsWith(".internal") || hostname.startsWith("[") || /^\d+(?:\.\d+){3}$/.test(hostname)) {
+      throw new Error("imageUrl must use a public DNS hostname.");
+    }
+    const response = await request(target, {
+      redirect: "manual",
+      signal: AbortSignal.timeout(15_000),
+      headers: { Accept: IMAGE_TYPES },
+    });
+    declaredType = response.headers.get("content-type")?.split(";", 1)[0].trim().toLowerCase();
+    bytes = await readImage(response);
+  } else if (base64) {
+    let data = base64.trim();
+    const dataUrl = data.match(/^data:(image\/[^;,]+);base64,([\s\S]*)$/i);
+    if (dataUrl) {
+      declaredType = dataUrl[1].toLowerCase();
+      data = dataUrl[2];
+    }
     data = data.replace(/\s/g, "");
-    if (!/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(data)) throw new Error("imageBase64 is not valid base64 data.");
-    if (data.length * 3 / 4 > maxBytes) throw new Error(`Image exceeds the ${maxBytes} byte file-size limit.`);
-    bytes = Buffer.from(data, "base64");
+    if (Math.floor(data.replace(/=+$/, "").length * 3 / 4) > MAX_IMAGE_BYTES) throw new Error(SIZE_ERROR);
+    let binary: string;
+    try {
+      binary = atob(data);
+    } catch {
+      throw new Error("imageBase64 is not valid base64 data.");
+    }
+    bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
   } else {
     throw new Error("Provide exactly one of imageUrl or imageBase64.");
   }
-  if (bytes.byteLength === 0) throw new Error("The image is empty.");
-  if (bytes.byteLength > maxBytes) throw new Error(`Image exceeds the ${maxBytes} byte file-size limit.`);
-  const detected = mimeFromBytes(bytes);
-  if (!detected) throw new Error("Image content is not a supported JPEG, PNG, GIF or WebP image.");
-  if (declaredType && declaredType !== detected) throw new Error("Image declared type does not match its validated file signature.");
-  return { bytes, mimeType: detected };
+  if (!bytes.byteLength) throw new Error("The image is empty.");
+  const mimeType = mimeFromBytes(bytes);
+  if (!mimeType) throw new Error("Image content must be JPEG, PNG or GIF.");
+  if (declaredType && declaredType !== "application/octet-stream" && declaredType !== mimeType) {
+    throw new Error("Image declared type does not match its file signature.");
+  }
+  return { bytes, mimeType };
 }

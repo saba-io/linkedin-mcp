@@ -122,10 +122,10 @@
 <section id="what">
   <div class="wrap">
     <h2>What it does</h2>
-    <p class="sub">Two tools, kept deliberately small. Anything more would need LinkedIn permissions that individual developers can't get.</p>
     <div class="grid">
       <div class="card"><span class="tag">get_profile</span><h3>Know who's signed in</h3><p>Returns the authenticated member's name, email, photo and locale, so the agent knows whose account it is acting on.</p></div>
       <div class="card"><span class="tag">create_post</span><h3>Publish a post</h3><p>Posts text to your feed, visible to the public or to your connections only. Up to 3,000 characters.</p></div>
+      <div class="card"><span class="tag">create_image_post</span><h3>Publish an image</h3><p>Adds a JPEG, PNG or GIF with a caption and alt text. Provide a public HTTPS URL or base64 data up to 5 MiB decoded.</p></div>
     </div>
   </div>
 </section>
@@ -262,8 +262,8 @@
 <section id="faq">
   <div class="wrap">
     <h2>FAQ</h2>
-    <details><summary>Where do my credentials go?</summary><p><strong>Hosted:</strong> LinkedIn's app secret is a Cloudflare Worker secret, and your access token is stored encrypted and only released to the connection you approved. You never handle keys. <strong>Local:</strong> your client ID and secret live in a local <code class="i">.env</code> file and the token is saved at <code class="i">~/.config/linkedin-mcp/token.json</code> with owner-only permissions. Nothing is sent anywhere except LinkedIn's own API.</p></details>
-    <details><summary>Could an agent post something I didn't approve?</summary><p>An agent with this server connected can call <code class="i">create_post</code>. Posts go out as you, publicly by default. Use your agent's tool-approval setting so every post asks first.</p></details>
+    <details><summary>Where do my credentials go?</summary><p><strong>Hosted:</strong> LinkedIn's app secret is a Cloudflare Worker secret, and your access token is stored encrypted and only released to the connection you approved. You never handle keys. <strong>Local:</strong> your client ID and secret live in a local <code class="i">.env</code> file and the token is saved at <code class="i">~/.config/linkedin-mcp/token.json</code> with owner-only permissions. LinkedIn credentials go to LinkedIn.</p></details>
+    <details><summary>Could an agent post something I didn't approve?</summary><p>Both publishing tools post as you, publicly by default. Use your agent's tool-approval setting so every post asks first.</p></details>
     <details><summary>Is it safe for my LinkedIn account?</summary><p>It uses the official OAuth API and the documented posting endpoint. It does not scrape or automate the website, which is what usually gets accounts restricted. Posting volume and content are still your responsibility under LinkedIn's terms.</p></details>
     <details><summary>Do I need my own LinkedIn app?</summary><p>Not with the hosted connector, which uses a shared app. Run the local version if you want your own app, so your credentials and rate limits are yours alone and no third party stores your token.</p></details>
     <details><summary>Does it work on Windows?</summary><p>The installer script targets macOS and Linux. On Windows, build with npm and add <code class="i">node dist/index.js</code> to your agent's MCP config by hand.</p></details>
